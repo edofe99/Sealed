@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from src.core.block_file_folder import block_file_folder
 from src.core.block_apps import block_apps
-from src.core.defaults import BLOCK_FILE, ExceptionType
+from src.core.defaults import BLOCK_FILE, ExceptionType, DEFAULT_EXCEPTIONS
 import src.core.utils as utils
 from src.core.lock_access import lock_access
 import src.website_blocker.leechblock as leechblock
@@ -43,6 +43,8 @@ def system_block(block_root = True,
     user = utils.startup_checks()
 
     if block_root:
+        utils.add_sudoers_permission(user, "90", "sealed-default-exceptions", exceptions = DEFAULT_EXCEPTIONS)
+
         utils.log(f'Revoking root commands execution for {utils.get_current_user()}')
         _block_user_access_to_root(user, minutes, exceptions)
         

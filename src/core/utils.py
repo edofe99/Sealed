@@ -215,7 +215,7 @@ def startup_checks() -> str:
     # ---------------- Check sudoers exceptions for sealed exissts --------------- #
     
     # Add Sealed binary exception and default ones
-    add_sudoers_permission(user, "90", "sealed-default-exceptions", exceptions = DEFAULT_EXCEPTIONS)
+    # add_sudoers_permission(user, "90", "sealed-default-exceptions", exceptions = DEFAULT_EXCEPTIONS)
     
     return user
 
