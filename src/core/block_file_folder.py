@@ -48,6 +48,47 @@ def _kill_exec(path_to_exec: str | Path):
     run_cmd(["systemctl",f"--machine={user}@.host","--user","kill","--signal=KILL",f"app-*{name}*",], skip_check=True)
 
 
+def prune_missing_file_folder_entries() -> list[dict[str, Any]]:
+    """Remove configured file/folder entries whose paths no longer exist."""
+    if not FILE_FOLDERS_TO_BLOCK.is_file():
+        return []
+
+    try:
+        data: Any = json.loads(FILE_FOLDERS_TO_BLOCK.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise RuntimeError(f"Invalid JSON in {FILE_FOLDERS_TO_BLOCK}: {e}") from e
+
+    if not isinstance(data, list):
+        raise RuntimeError(f"Config must be a JSON list of entries, got {type(data).__name__}")
+
+    existing_entries: list[dict[str, Any]] = []
+    for i, entry in enumerate(data, start=1):
+        if not isinstance(entry, dict):
+            raise RuntimeError(f"Entry #{i} must be an object, got {type(entry).__name__}")
+
+        raw_path = entry.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise RuntimeError(f"Entry #{i} missing/invalid 'path'")
+
+        p = Path(raw_path).expanduser().resolve()
+        if not p.is_absolute():
+            raise RuntimeError(f"Entry #{i} path must be absolute: {p}")
+
+        if not p.exists():
+            log(f'Removing {p} from block list because path does not exist.')
+            continue
+
+        existing_entries.append(entry)
+
+    if len(existing_entries) != len(data):
+        FILE_FOLDERS_TO_BLOCK.write_text(
+            json.dumps(existing_entries, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    return existing_entries
+
+
 def block_file_folder(file_folder_to_block: str | Path | None = None, block_execution: bool = False, schedule_restore : int = None) -> None:
     """
     If file_folder_to_block is provided:
@@ -83,17 +124,10 @@ def block_file_folder(file_folder_to_block: str | Path | None = None, block_exec
         ]
 
     else:
-        if not FILE_FOLDERS_TO_BLOCK.is_file():
+        data = prune_missing_file_folder_entries()
+        if not data:
             log('No file or folders to block.')
             return
-
-        try:
-            data = json.loads(FILE_FOLDERS_TO_BLOCK.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
-            raise RuntimeError(f"Invalid JSON in {FILE_FOLDERS_TO_BLOCK}: {e}") from e
-
-        if not isinstance(data, list):
-            raise RuntimeError(f"Config must be a JSON list of entries, got {type(data).__name__}")
 
     for i, entry in enumerate(data, start=1):
         if not isinstance(entry, dict):
@@ -108,7 +142,7 @@ def block_file_folder(file_folder_to_block: str | Path | None = None, block_exec
             raise RuntimeError(f"Entry #{i} path must be absolute: {p}")
 
         if not p.exists():
-            remove_file_folder(p)
+            log(f'[WARN] Path disappeared after the integrity check, skipping: {p}')
             continue
         
         #### DISABLED LOGIC

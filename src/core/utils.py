@@ -196,7 +196,7 @@ def add_sudoers_permission(user : str, priority : str, filename : str, exception
 
 def startup_checks() -> str: 
     """
-    Check if dependencies are ok and the sudoers file is ok
+    Check dependencies and prune stale file/folder entries when no block is active.
     """
     # Check script is being run as root
     if os.geteuid() != 0:
@@ -211,6 +211,13 @@ def startup_checks() -> str:
     # Check that notify-send is installed
     if not shutil.which("notify-send"):
         raise RuntimeError("'notify-send' not found (install libnotify).")
+
+    # Import locally because block_file_folder imports helpers from this module.
+    # During an active block, keep missing entries available to the restore job.
+    if not is_block_active():
+        from src.core.block_file_folder import prune_missing_file_folder_entries
+
+        prune_missing_file_folder_entries()
     
     # ---------------- Check sudoers exceptions for sealed exissts --------------- #
     

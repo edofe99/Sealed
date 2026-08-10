@@ -7,6 +7,10 @@
 - Now you can schedule user lock times
 - Now there is an option to lock the screen: either you get logged out or the screen just locks.
 
+### Fixed
+- The GUI would overwrite default exceptions file every time it's launched.
+- Non-existing file-folders will now be removed to list of files to block during startup.
+
 ## 4.2 - 2026-07-21
 
 ### Added
