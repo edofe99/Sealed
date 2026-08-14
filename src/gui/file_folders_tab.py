@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QHBoxLayout,
     QAbstractItemView,
+    QLabel,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -80,6 +81,14 @@ class FileFoldersTab(QWidget):
         self.table.setColumnHidden(2, True)
 
         layout.addWidget(self.table)
+
+        restore_warning = QLabel(
+            "Warning: renaming/moving a parent folder containing a blocked "
+            "file/folder will break Sealed permission restoration at the end of the block."
+        )
+        restore_warning.setWordWrap(True)
+        restore_warning.setStyleSheet("color: #b00020; font-weight: 600;")
+        layout.addWidget(restore_warning)
 
         buttons_layout = QHBoxLayout()
         self.add_file_button = QPushButton("Add file")
