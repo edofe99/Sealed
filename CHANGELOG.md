@@ -3,6 +3,8 @@
 ## 4.3 - 
 
 ### Added
+- Rebuilt the Qt interface with a light theme, sidebar navigation, session summary, live countdown, searchable blocking rules, and clearer account lock scheduling.
+- Background system operations keep the GUI responsive; isolated GUI checks cover active-session restrictions and scheduling validation.
 - Better UI on the main block page, now you can pick an actual date.
 - Now you can schedule user lock times
 - Now there is an option to lock the screen: either you get logged out or the screen just locks.
