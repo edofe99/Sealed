@@ -14,11 +14,11 @@ from src.core.utils import run_cmd, log  # noqa: E402
 
 
 def _remove_immutability() -> None:
-    if not FILE_FOLDERS_TO_BLOCK.is_file():
-        raise RuntimeError(f"Config file not found: {FILE_FOLDERS_TO_BLOCK}")
-
     try:
         data: Any = json.loads(FILE_FOLDERS_TO_BLOCK.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        # Apps-only sessions have ACL backups but no file/folder configuration.
+        return
     except json.JSONDecodeError as e:
         raise RuntimeError(f"Invalid JSON in {FILE_FOLDERS_TO_BLOCK}: {e}") from e
 
@@ -59,10 +59,11 @@ def _restore_acl_backups() -> None:
             if bak.stat().st_size == 0:
                 continue
 
-            run_cmd(["/bin/sh","-c",f"/usr/bin/setfacl --restore={bak} && rm -f -- {bak}"])
+            run_cmd(["/usr/bin/setfacl", f"--restore={bak}"])
+            bak.unlink(missing_ok=True)
 
         except Exception as e:
-            log(f"[WARN] Failed to schedule restore of ACL from {bak}: {e}")
+            log(f"[WARN] Failed to restore ACL from {bak}: {e}")
             continue
 
 
@@ -97,7 +98,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # First we restore immutability
-    _remove_immutability()
-    # Then we restore permissions
-    _restore_acl_backups()
+    try:
+        # First we restore immutability
+        _remove_immutability()
+    finally:
+        # Then we restore permissions
+        _restore_acl_backups()
