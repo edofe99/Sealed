@@ -212,6 +212,11 @@ def startup_checks() -> str:
     if not shutil.which("notify-send"):
         raise RuntimeError("'notify-send' not found (install libnotify).")
 
+    # Check that acl is installed (needed to block apps/files/folders)
+    for command in ("getfacl", "setfacl"):
+        if shutil.which(command) is None:
+            raise RuntimeError(f"'{command}' not found (install the 'acl' package).")
+
     # Import locally because block_file_folder imports helpers from this module.
     # During an active block, keep missing entries available to the restore job.
     if not is_block_active():
