@@ -1,9 +1,12 @@
+import json
+from pathlib import Path
 from typing import Iterable, Union
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 from src.core.block_file_folder import block_file_folder
 from src.core.block_apps import block_apps
-from src.core.defaults import BLOCK_FILE, ExceptionType, DEFAULT_EXCEPTIONS
+from src.core.defaults import BLOCK_FILE, ExceptionType, DEFAULT_EXCEPTIONS, PkexecAction
 import src.core.utils as utils
 from src.core.lock_access import lock_access
 import src.website_blocker.leechblock as leechblock
@@ -31,6 +34,37 @@ def _block_root_access(minutes: int) -> None:
     utils.run_cmd(["passwd", "-l", "root"])
 
 
+def _block_pkexec(user: str, minutes: int, exceptions: Iterable[ExceptionType | PkexecAction]) -> None:
+    allowed_programs = []
+    for exception in exceptions:
+        if isinstance(exception, PkexecAction):
+            allowed_programs.append(exception)
+        elif isinstance(exception, Path):
+            allowed_programs.append(("org.freedesktop.policykit.exec", str(exception)))
+
+    checks = "\n".join(
+        f"    if (action.id === {json.dumps(action_id)} && program === {json.dumps(program)}) return;"
+        for action_id, program in allowed_programs
+    )
+    rule = f"""polkit.addRule(function(action, subject) {{
+    if (subject.user !== {json.dumps(user)}) return;
+
+    var program = action.lookup("program");
+    if (!program && action.id !== "org.freedesktop.policykit.exec") return;
+
+    if (action.lookup("user") !== "root") return polkit.Result.NO;
+{checks}
+
+    return polkit.Result.NO;
+}});
+"""
+
+    rule_path = Path("/etc/polkit-1/rules.d") / f"00-sealed-pkexec-{uuid4().hex}.rules"
+    utils.schedule_run_cmd(["rm", "-f", "--", str(rule_path)], minutes)
+    rule_path.write_text(rule, encoding="utf-8")
+    rule_path.chmod(0o644)
+
+
 def system_block(block_root = True,
                  minutes = 60,
                  leechblock_blocker = True,
@@ -43,10 +77,13 @@ def system_block(block_root = True,
     user = utils.startup_checks()
 
     if block_root:
-        utils.add_sudoers_permission(user, "90", "sealed-default-exceptions", exceptions = DEFAULT_EXCEPTIONS)
+        sudo_exceptions = [entry for entry in DEFAULT_EXCEPTIONS if not isinstance(entry, PkexecAction)]
+        utils.add_sudoers_permission(user, "90", "sealed-default-exceptions", exceptions=sudo_exceptions)
 
         utils.log(f'Revoking root commands execution for {utils.get_current_user()}')
         _block_user_access_to_root(user, minutes, exceptions)
+        utils.log(f'Restricting pkexec for {user}')
+        _block_pkexec(user, minutes, DEFAULT_EXCEPTIONS)
         
         utils.log('Blocking root access')
         _block_root_access(minutes)
