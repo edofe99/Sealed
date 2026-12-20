@@ -1,3 +1,4 @@
+from glob import escape
 import json
 from pathlib import Path
 import os
@@ -35,11 +36,15 @@ def _block_execution(file_folder):
         run_cmd(["chown", "root:root", str(file_folder)])
         run_cmd(["chmod", "700", str(file_folder)])
 
-def _kill_app(path_to_exec: str | Path):
+def _kill_app(path_to_exec: str | Path, desktop_id: str | None = None):
     user = get_current_user()
-    name = Path(path_to_exec).name
+    launcher_name = desktop_id.removesuffix(".desktop") if desktop_id else ""
+    name = launcher_name or Path(path_to_exec).name
     log(f'Killing {name}...')
-    run_cmd(["systemctl",f"--machine={user}@.host","--user","kill","--signal=KILL",f"app-*{name}*",], skip_check=True)
+    run_cmd(
+        ["systemctl", f"--machine={user}@.host", "--user", "kill", "--signal=KILL", f"app-*{escape(name)}*"],
+        skip_check=True,
+    )
 
 
 def block_apps(schedule_restore : int = None) -> None:
@@ -57,7 +62,7 @@ def block_apps(schedule_restore : int = None) -> None:
             block_execution = entry.get("block", False)
 
             if block_execution:
-                _kill_app(p)
+                _kill_app(p, desktop_id=entry.get("desktop_id"))
                 _block_execution(p)
 
 def is_sealed_executable(path: str | Path) -> bool:
@@ -76,6 +81,7 @@ def add_app(
     path_to_executable: str | Path,
     app_name: str | None = None,
     icon_path: str | Path | None = None,
+    desktop_id: str | None = None,
 ) -> None:
     p = Path(path_to_executable).expanduser().resolve()
     if is_sealed_executable(p):
@@ -93,6 +99,8 @@ def add_app(
         entry["name"] = app_name
     if icon_path:
         entry["icon"] = str(icon_path)
+    if desktop_id:
+        entry["desktop_id"] = desktop_id
     
     _check_json_integrity()
     data = load_json(APPS_TO_BLOCK)
@@ -105,8 +113,10 @@ def add_app(
                 existing.get("block") != entry["block"]
                 or (app_name and existing.get("name") != app_name)
                 or (icon_path and existing.get("icon") != str(icon_path))
+                or (desktop_id and existing.get("desktop_id") != desktop_id)
             ):
                 log(f"[INFO] Updating existing app config: {p}")
+                entry = {**existing, **entry}
                 data.remove(existing)
             else:
                 log(f"[INFO] Path already present in config: {p}")
@@ -121,7 +131,7 @@ def add_app(
 
     if is_block_active():
         log(f"Block session is active, killing and blocking {p}")
-        _kill_app(p)
+        _kill_app(p, desktop_id=entry.get("desktop_id"))
         _block_execution(p)
 
 def remove_app(app_path: Path | str):

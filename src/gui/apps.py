@@ -75,7 +75,7 @@ def _executable_from_command(command_line: str) -> str | None:
     return arguments[index] if index < len(arguments) else None
 
 
-def installed_applications() -> list[tuple[str, str, str, QIcon]]:
+def installed_applications() -> list[tuple[str, str, str, QIcon, str]]:
     try:
         home = Path(pwd.getpwnam(get_current_user()).pw_dir)
     except Exception:
@@ -148,9 +148,10 @@ def installed_applications() -> list[tuple[str, str, str, QIcon]]:
                 continue
 
             name = entry.get("Name", desktop_file.stem)
-            if (name, executable) in seen:
+            desktop_id = desktop_file.name
+            if desktop_id in seen:
                 continue
-            seen.add((name, executable))
+            seen.add(desktop_id)
 
             icon_name = entry.get("Icon", "")
             icon_path = (
@@ -163,7 +164,7 @@ def installed_applications() -> list[tuple[str, str, str, QIcon]]:
                 if icon_path
                 else QIcon.fromTheme(icon_name)
             )
-            applications.append((name, executable, icon_path, icon))
+            applications.append((name, executable, icon_path, icon, desktop_id))
 
     return sorted(applications, key=lambda application: application[0].casefold())
 
@@ -179,11 +180,12 @@ class ApplicationPicker(QDialog):
         self.app_list.setIconSize(QSize(32, 32))
         layout.addWidget(self.app_list)
 
-        for name, executable, icon_path, icon in installed_applications():
+        for name, executable, icon_path, icon, desktop_id in installed_applications():
             item = QListWidgetItem(icon, name)
             item.setCheckState(Qt.Unchecked)
             item.setData(Qt.UserRole, executable)
             item.setData(Qt.UserRole + 1, icon_path)
+            item.setData(Qt.UserRole + 2, desktop_id)
             item.setToolTip(executable)
             self.app_list.addItem(item)
 
@@ -202,6 +204,7 @@ class ApplicationPicker(QDialog):
                     item.data(Qt.UserRole),
                     item.text(),
                     item.data(Qt.UserRole + 1),
+                    desktop_id=item.data(Qt.UserRole + 2),
                 )
             except Exception as error:
                 errors.append(f"{item.text()}: {error}")
