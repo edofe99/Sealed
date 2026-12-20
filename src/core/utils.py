@@ -137,6 +137,10 @@ def add_sudoers_permission(user : str, priority : str, filename : str, exception
     sudoers_permissions_filename = f"{priority}-{user}-{filename}"
     sudoers_permissions_filepath = str(Path("/etc/sudoers.d") / sudoers_permissions_filename)
 
+    # As safety measure, before creating the sudoers.d file schedule it's removal
+    if schedule_removal:
+            schedule_run_cmd(["rm", "-f", sudoers_permissions_filepath],minutes=schedule_removal)
+
     lines: list[str] = []
     if exceptions:
         if not isinstance(exceptions, (list, tuple, set)):
@@ -189,10 +193,7 @@ def add_sudoers_permission(user : str, priority : str, filename : str, exception
     )
 
     run_cmd(["chmod", "440", sudoers_permissions_filepath])
-    run_cmd(["visudo", "-cf", sudoers_permissions_filepath])
-
-    if schedule_removal:
-        schedule_run_cmd(["rm", "-f", sudoers_permissions_filepath],minutes=schedule_removal)    
+    run_cmd(["visudo", "-cf", sudoers_permissions_filepath])    
 
 def startup_checks() -> str: 
     """
