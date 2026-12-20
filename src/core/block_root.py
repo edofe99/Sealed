@@ -33,7 +33,7 @@ def _block_root_access(minutes: int) -> None:
     # Then we remove root access with passowrd
     utils.run_cmd(["passwd", "-l", "root"])
 
-
+# Pkexec is a gateway for user to access root commands, like sudo. We need to block it as well
 def _block_pkexec(user: str, minutes: int, exceptions: Iterable[ExceptionType | PkexecAction]) -> None:
     allowed_programs = []
     for exception in exceptions:

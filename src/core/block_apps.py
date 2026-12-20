@@ -5,6 +5,7 @@ import os
 
 from src.core.utils import run_cmd, get_current_user, is_block_active, log, schedule_run_cmd, load_json
 from src.core.defaults import APPS_TO_BLOCK, PERMISSIONS_BACKUP_DIR, RESTORE_SCRIPT
+from src.core.flatpak_apps import block_flatpak
 
 
 
@@ -47,6 +48,18 @@ def _kill_app(path_to_exec: str | Path, desktop_id: str | None = None):
     )
 
 
+def _block_app(entry: dict) -> None:
+    if entry.get("flatpak_id"):
+        block_flatpak(entry["flatpak_id"])
+    else:
+        p = Path(entry["path"]).expanduser().resolve()
+        if p.name == "flatpak":
+            log(f"Skipping shared Flatpak launcher {p}. Select the individual app in the picker.")
+            return
+        _kill_app(p, desktop_id=entry.get("desktop_id"))
+        _block_execution(p)
+
+
 def block_apps(schedule_restore : int = None) -> None:
     # For safety we first schedule file restore, so if any error during blocking file we are able to still restore
     # This will restore EVERYTHING, so safe to run even during a block session
@@ -57,13 +70,8 @@ def block_apps(schedule_restore : int = None) -> None:
     data = load_json(APPS_TO_BLOCK)
     if data is not None:
         for entry in data:
-            path = entry.get("path")
-            p = Path(path).expanduser().resolve()
-            block_execution = entry.get("block", False)
-
-            if block_execution:
-                _kill_app(p, desktop_id=entry.get("desktop_id"))
-                _block_execution(p)
+            if entry.get("block", False):
+                _block_app(entry)
 
 def is_sealed_executable(path: str | Path) -> bool:
     '''
@@ -82,13 +90,21 @@ def add_app(
     app_name: str | None = None,
     icon_path: str | Path | None = None,
     desktop_id: str | None = None,
+    flatpak_id: str | None = None,
 ) -> None:
-    p = Path(path_to_executable).expanduser().resolve()
+    p = Path(path_to_executable).expanduser()
+    if not flatpak_id:
+        p = p.resolve()
     if is_sealed_executable(p):
         raise RuntimeError(f"Can't add Sealed executable to block list: {p}")
     if not p.exists():
         raise RuntimeError(f"Executable path does not exist: {p}")
-    if not p.is_file():
+    if flatpak_id:
+        if not p.is_dir() or p.name != flatpak_id or p.parent.name != "app" or p != p.resolve():
+            raise RuntimeError(f"Invalid installation directory for {flatpak_id}: {p}")
+    elif p.name == "flatpak":
+        raise RuntimeError("Select the individual Flatpak application in the picker.")
+    elif not p.is_file():
         raise RuntimeError(f"Executable path must be a file: {p}")
 
     entry = {
@@ -101,6 +117,8 @@ def add_app(
         entry["icon"] = str(icon_path)
     if desktop_id:
         entry["desktop_id"] = desktop_id
+    if flatpak_id:
+        entry["flatpak_id"] = flatpak_id
     
     _check_json_integrity()
     data = load_json(APPS_TO_BLOCK)
@@ -120,6 +138,10 @@ def add_app(
                 data.remove(existing)
             else:
                 log(f"[INFO] Path already present in config: {p}")
+                # Reselecting a Flatpak retries a failed quit without replacing
+                # its original permission backup.
+                if flatpak_id and is_block_active():
+                    _block_app(entry)
                 return
 
     data.append(entry)
@@ -131,8 +153,7 @@ def add_app(
 
     if is_block_active():
         log(f"Block session is active, killing and blocking {p}")
-        _kill_app(p, desktop_id=entry.get("desktop_id"))
-        _block_execution(p)
+        _block_app(entry)
 
 def remove_app(app_path: Path | str):
     if is_block_active():
@@ -167,7 +188,7 @@ def _check_json_integrity():
 
     log("Starting integrity check for apps to block...")
     seen_paths = set()
-    for entry in data:
+    for entry in data.copy():
         path = entry.get("path")
         p = Path(path).expanduser().resolve()
 
@@ -186,8 +207,8 @@ def _check_json_integrity():
             data.remove(entry)
             continue
         
-        if not p.is_file():
-            log(f" -> Path is not a file, removing it: {p}")
+        if not (p.is_dir() if entry.get("flatpak_id") else p.is_file()):
+            log(f" -> Invalid application target, removing it: {p}")
             data.remove(entry)
             continue
 

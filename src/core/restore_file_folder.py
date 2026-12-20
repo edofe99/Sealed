@@ -10,6 +10,7 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 
 from src.core.defaults import FILE_FOLDERS_TO_BLOCK, PERMISSIONS_BACKUP_DIR  # noqa: E402
+from src.core.flatpak_apps import restore_flatpak_directory  # noqa: E402
 from src.core.utils import run_cmd, log  # noqa: E402
 
 
@@ -59,8 +60,11 @@ def _restore_acl_backups() -> None:
             if bak.stat().st_size == 0:
                 continue
 
-            run_cmd(["/usr/bin/setfacl", f"--restore={bak}"])
-            bak.unlink(missing_ok=True)
+            if bak.match("flatpak-*.json"):
+                restore_flatpak_directory(bak)
+            elif not bak.match("flatpak-*.pending"):
+                run_cmd(["/usr/bin/setfacl", f"--restore={bak}"])
+                bak.unlink(missing_ok=True)
 
         except Exception as e:
             log(f"[WARN] Failed to restore ACL from {bak}: {e}")

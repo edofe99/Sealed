@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from src.core.block_apps import add_app, is_sealed_executable, remove_app
 from src.core.defaults import APPS_TO_BLOCK
+from src.core.flatpak_apps import flatpak_folders, flatpak_installations
 from src.core.utils import get_current_user, is_block_active, load_json
 
 PENDING_CUSTOM_PATH_ROLE = Qt.UserRole
@@ -75,7 +76,7 @@ def _executable_from_command(command_line: str) -> str | None:
     return arguments[index] if index < len(arguments) else None
 
 
-def installed_applications() -> list[tuple[str, str, str, QIcon, str]]:
+def installed_applications() -> list[tuple[str, str, str, QIcon, str, str | None]]:
     try:
         home = Path(pwd.getpwnam(get_current_user()).pw_dir)
     except Exception:
@@ -89,13 +90,9 @@ def installed_applications() -> list[tuple[str, str, str, QIcon, str]]:
         ).split(":")
         if path
     )
-    data_dirs.extend(
-        [
-            home / ".local/share/flatpak/exports/share",
-            Path("/var/lib/flatpak/exports/share"),
-            Path("/var/lib/snapd/desktop"),
-        ]
-    )
+    installations = flatpak_installations(home)
+    data_dirs.extend(root / "exports/share" for root in installations)
+    data_dirs.append(Path("/var/lib/snapd/desktop"))
 
     icon_paths = {}
     for data_dir in dict.fromkeys(data_dirs):
@@ -137,15 +134,37 @@ def installed_applications() -> list[tuple[str, str, str, QIcon, str]]:
             if not command:
                 continue
 
-            executable = (
-                str(Path(command).expanduser().resolve())
-                if Path(command).is_absolute()
-                else shutil.which(command)
-            )
-            if not executable or not Path(executable).is_file():
-                continue
-            if is_sealed_executable(executable):
-                continue
+            flatpak_id = entry.get("X-Flatpak")
+            if not flatpak_id and Path(command).name == "flatpak":
+                # Locally created launchers sometimes omit X-Flatpak. Read the
+                # installed app ID from 'flatpak run [options] APP_ID [arguments]'.
+                try:
+                    arguments = shlex.split(entry.get("Exec", ""))
+                except ValueError:
+                    continue
+                if "run" in arguments:
+                    for argument in arguments[arguments.index("run") + 1:]:
+                        app_id = argument.removeprefix("app/").split("/", 1)[0]
+                        if flatpak_folders(app_id, installations):
+                            flatpak_id = app_id
+                            break
+                if not flatpak_id:
+                    continue
+            if flatpak_id:
+                # Exported launchers use the same executable for every Flatpak.
+                # The app ID tells us which app directory belongs to this selection.
+                folders = flatpak_folders(flatpak_id, installations)
+                if not folders:
+                    continue
+                target = str(folders[0])
+            else:
+                target = (
+                    str(Path(command).expanduser().resolve())
+                    if Path(command).is_absolute()
+                    else shutil.which(command)
+                )
+                if not target or not Path(target).is_file() or is_sealed_executable(target):
+                    continue
 
             name = entry.get("Name", desktop_file.stem)
             desktop_id = desktop_file.name
@@ -164,7 +183,7 @@ def installed_applications() -> list[tuple[str, str, str, QIcon, str]]:
                 if icon_path
                 else QIcon.fromTheme(icon_name)
             )
-            applications.append((name, executable, icon_path, icon, desktop_id))
+            applications.append((name, target, icon_path, icon, desktop_id, flatpak_id))
 
     return sorted(applications, key=lambda application: application[0].casefold())
 
@@ -180,13 +199,14 @@ class ApplicationPicker(QDialog):
         self.app_list.setIconSize(QSize(32, 32))
         layout.addWidget(self.app_list)
 
-        for name, executable, icon_path, icon, desktop_id in installed_applications():
+        for name, target, icon_path, icon, desktop_id, flatpak_id in installed_applications():
             item = QListWidgetItem(icon, name)
             item.setCheckState(Qt.Unchecked)
-            item.setData(Qt.UserRole, executable)
+            item.setData(Qt.UserRole, target)
             item.setData(Qt.UserRole + 1, icon_path)
             item.setData(Qt.UserRole + 2, desktop_id)
-            item.setToolTip(executable)
+            item.setData(Qt.UserRole + 3, flatpak_id)
+            item.setToolTip(target)
             self.app_list.addItem(item)
 
         submit_button = QPushButton("Submit")
@@ -205,6 +225,7 @@ class ApplicationPicker(QDialog):
                     item.text(),
                     item.data(Qt.UserRole + 1),
                     desktop_id=item.data(Qt.UserRole + 2),
+                    flatpak_id=item.data(Qt.UserRole + 3),
                 )
             except Exception as error:
                 errors.append(f"{item.text()}: {error}")
@@ -418,6 +439,8 @@ class ApplicationsTab(QWidget):
                     app_path,
                     selected_entry.get("name"),
                     selected_entry.get("icon"),
+                    desktop_id=selected_entry.get("desktop_id"),
+                    flatpak_id=selected_entry.get("flatpak_id"),
                 )
             except Exception as error:
                 QMessageBox.critical(self, "Sealed", str(error))
